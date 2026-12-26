@@ -2581,6 +2581,7 @@ UPSTREAM_DEFAULTS = {
     "body_timeout_by_model_effort": {},
     "device_token": "",
     "device_token_file": "",
+    "device_token_intl": False,
 }
 
 
@@ -2640,6 +2641,10 @@ def validate_upstream_patch(raw):
             if not isinstance(value, str):
                 raise ValueError("%s must be a string" % key)
             out[key] = value.strip()
+        elif key == "device_token_intl":
+            if not isinstance(value, bool):
+                raise ValueError("device_token_intl must be a boolean")
+            out[key] = value
         else:
             raise ValueError("unknown upstream setting %r" % key)
     return out
@@ -2659,6 +2664,8 @@ def upstream_config(accounts_dir):
         elif key in ("body_timeout_by_effort", "body_timeout_by_model",
                      "body_timeout_by_model_effort"):
             out[key] = _clean_timeout_map(value)
+        elif key == "device_token_intl":
+            out[key] = value if isinstance(value, bool) else default
         else:
             out[key] = value.strip() if isinstance(value, str) else default
     return out

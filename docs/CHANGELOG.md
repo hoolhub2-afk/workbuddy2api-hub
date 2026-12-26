@@ -1,7 +1,14 @@
 ## Unreleased
 
-- **模型清单移动端布局与文案调整**：`frontend/dashboard.html` 模型清单工具栏窄屏（≤700px）在搜索框右侧新增折叠按钮（`.model-filter-head` + `#modelFilterToggle`，默认收起 `#modelPickActions`，展开后显示全选/全不选/反选/保存勾选/刷新清单/批量测通/重置列宽），桌面端保持原样；按钮文案「刷新模型清单」→「刷新清单」、「批量测试连通性」→「批量测通」，来源横幅与悬停提示同步，英文/繁体词典同步；窄屏模型卡片改为三行：第一行多选框 + 模型 ID（`label` 占满整行），第二行能力标签 + 右侧「详情」按钮（`.model-id-tags` + `.catalog-model-details`），第三行消费倍率与账户类型徽章（`td.rate-cell` 独占整行）。新增 `tests/_test_model_catalog_mobile.js`（24 项断言）。
-- **Model catalogue mobile layout and copy tweaks**: `frontend/dashboard.html` adds a collapse toggle next to the search box on narrow screens (≤700px) (`.model-filter-head` + `#modelFilterToggle`, `#modelPickActions` hidden by default and shown when expanded), leaving desktop unchanged; renames "刷新模型清单" to "刷新清单" and "批量测试连通性" to "批量测通" (source banner and tooltips follow, EN/Traditional dictionaries updated); narrow-screen model cards now use three lines: checkbox + model ID on line one (`label` spans the row), capability tags + the "详情" button on line two (`.model-id-tags` + `.catalog-model-details`), and the rate/account-type badges on line three (`td.rate-cell` spans the row). Adds `tests/_test_model_catalog_mobile.js` (24 assertions).
+- **合入社区 PR #259、#260、#261、#263**：
+  - **PR #259**：请求列表 CodeArts 行在「账号」列直接显示用户名（`user_name`），悬停显示账号名与完整 ID（含备注），按需懒加载缓存。
+  - **PR #263**：模型清单移动端布局（≤700px）新增筛选操作折叠开关，精简按钮文案，窄屏模型卡片改为三行布局；新增 `tests/_test_model_catalog_mobile.js`。
+  - **PR #260**：新登默认出站身份（`default_login_products`）、重登保留原 `product` 出站身份、新登预热后置调度（`login_warmup_minutes`，支持一键提前解除并跳过首登即签）。
+  - **PR #261**：代理槽单槽绑定上限（`max_accounts`）、`{uid}` / `{session}` 粘滞会话模板、独占槽 `reloginUid` 老号重登、快捷新增槽位与密码掩码切换，以及国内出口探测回退。
+- **`X-Device-Token` 全链路、文件优先与 60s TTL（Python + Go）**：统一 `device_token_file` > 账号 `deviceToken` > 全局 `device_token` 优先级，文件缓存 TTL 缩短为 `60s`；国内版默认开启、国际版默认关闭（新增 opt-in `upstream.device_token_intl: false`）；Python OAuth 登录链路（`POST /v2/plugin/auth/state` 与 `GET /v2/plugin/auth/token`，不发往 `LOGIN_ACCOUNT_PATH`）支持注入并持久化 `deviceToken`（支持 `CODEBUDDY_LOGIN_DEVICE_TOKEN` / `CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE` 环境变量覆盖）；Go 新增 `disk_device_token.go` 并接通请求头与续期路径；新增 `docs/DEVICE-TOKEN.md` 说明 CN 20 次请求 `12153` 吊销原因与外部 Feeder 刷新方案。
+- **Python 异常 `finish_reason` 归类**：`backend/wb_classic_chat.py` 在流式与非流式响应中识别 `error` / `abort` / `aborted` / `network_error`；非流式保持 HTTP 200 与原响应体并记为 `upstream_aborted`，流式 `error` 记为 `failed`、其余异常记为 `upstream_aborted`。
+- **5.13.x 真机协议头对齐（Python + Go）**：`desktop_compat` 模式下非 API Key OAuth 请求补齐 `X-Auth-Method: bearer` 与 base64 JSON `X-Userinfo`（API Key 维持 `api_key` 且不发 `X-Userinfo`）；国际版 5.13.4 桌面端对话 UA 对齐双驼峰 `WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0`（保留 `X-Client-Product: workbuddy-ai`）。
+- **测试**：全套 412 个套件（309 Python + 103 JS）与 Go 全量测试全部通过。
 
 ## v2.8.9
 

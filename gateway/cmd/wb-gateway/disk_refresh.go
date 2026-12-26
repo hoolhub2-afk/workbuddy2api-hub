@@ -216,6 +216,8 @@ func diskRefreshOptionsWith(ctx context.Context, dir, uid string, tr http.RoundT
 	if !current() {
 		return errRefreshChanged
 	}
+	a.DeviceToken = resolveDiskDeviceToken(readDiskUpstreamDeviceConfig(dir), a.Realm, a.DeviceToken, a.Device)
+	a.Device = ""
 	access, refresh, expires, exchangeErr := exchangeRefresh(ctx, a, proxy, tr)
 	if revoked, ok := exchangeErr.(refreshRevocation); ok {
 		doc["refreshRevoked"] = json.RawMessage("true")

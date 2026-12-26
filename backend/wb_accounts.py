@@ -785,51 +785,115 @@ def desktop_effective_realm(hint, token, domain=None):
         return evidence
     return hint if hint in ("intl", "cn") else "intl"
 
-_DEVICE_TOKEN_CACHE = {"key": None, "token": "", "at": 0.0}
+_DEVICE_TOKEN_CACHE = {
+    "key": None,
+    "token": "",
+    "file_token": "",
+    "source": "none",
+    "at": 0.0,
+}
 _DEVICE_TOKEN_LOCK = threading.Lock()
-_DEVICE_TOKEN_TTL = 300
+_DEVICE_TOKEN_TTL = 60
 _DEVICE_TOKEN_MAX_BYTES = 1024
 
 
-def resolve_device_token(accounts_dir):
-    """X-Device-Token fallback: a literal value, or a desktop token file.
+def device_token_allowed_for_realm(accounts_dir, realm):
+    """Whether X-Device-Token may be sent for this realm.
 
-    Mirrors the panel's device_token.go: the desktop client writes its
-    token to a file, the gateway reads it (max 1KB, trimmed) and caches
-    the result for five minutes so the header hot path stays cheap.
-    Failures degrade to an empty token instead of breaking a request.
+    CN clients genuinely carry Turing Shield device tokens. Intl accounts
+    default to OFF to avoid cross-linking multiple accounts to one device
+    token; operators can opt in with upstream.device_token_intl=true.
+    """
+    if realm == "cn":
+        return True
+    if realm != "intl" or not accounts_dir:
+        return False
+    try:
+        return bool(wb_settings.upstream_config(accounts_dir).get("device_token_intl"))
+    except Exception:
+        return False
+
+
+def _read_device_token_file(path):
+    """Read a trimmed device token (<=1KB) from path, returning '' on failure."""
+    path = str(path or "").strip()
+    if not path:
+        return ""
+    try:
+        if os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read().strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _resolve_device_token_entry(accounts_dir):
+    """Return (effective_token, file_token, source, cached_at).
+
+    Precedence: non-empty device_token_file > literal device_token.
+    Cached for 60s so external Turing SDK feeders rotating every 3-4 min
+    are picked up promptly while keeping header construction cheap.
     """
     try:
         cfg = wb_settings.upstream_config(accounts_dir)
     except Exception:
-        return ""
+        return "", "", "none", 0
     literal = str(cfg.get("device_token") or "").strip()
     path = str(cfg.get("device_token_file") or "").strip()
-    key = literal or path
-    if not key:
-        return ""
+    key = (path, literal)
+    if not path and not literal:
+        return "", "", "none", 0
     now = time.time()
     with _DEVICE_TOKEN_LOCK:
         if (_DEVICE_TOKEN_CACHE["key"] == key
                 and now - _DEVICE_TOKEN_CACHE["at"] < _DEVICE_TOKEN_TTL):
-            return _DEVICE_TOKEN_CACHE["token"]
-    token = literal
-    if not token and path:
-        try:
-            if os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES:
-                with open(path, encoding="utf-8") as fh:
-                    token = fh.read().strip()
-        except Exception:
-            token = ""
+            return (
+                _DEVICE_TOKEN_CACHE["token"],
+                _DEVICE_TOKEN_CACHE["file_token"],
+                _DEVICE_TOKEN_CACHE["source"],
+                int(_DEVICE_TOKEN_CACHE["at"] or 0),
+            )
+    file_token = _read_device_token_file(path) if path else ""
+    if file_token:
+        token = file_token
+        source = "file"
+    elif literal:
+        token = literal
+        source = "literal"
+    elif path:
+        token = ""
+        source = "file"
+    else:
+        token = ""
+        source = "none"
     with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({"key": key, "token": token, "at": now})
+        _DEVICE_TOKEN_CACHE.update({
+            "key": key,
+            "token": token,
+            "file_token": file_token,
+            "source": source,
+            "at": now,
+        })
+    return token, file_token, source, int(now)
+
+
+def resolve_device_token(accounts_dir):
+    """X-Device-Token fallback: device_token_file first, then literal."""
+    token, _file_token, _source, _at = _resolve_device_token_entry(accounts_dir)
     return token
 
 
 def reload_device_token(accounts_dir):
     """Drop the shared token cache, then resolve the current token immediately."""
     with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({"key": None, "token": "", "at": 0.0})
+        _DEVICE_TOKEN_CACHE.update({
+            "key": None,
+            "token": "",
+            "file_token": "",
+            "source": "none",
+            "at": 0.0,
+        })
     return resolve_device_token(accounts_dir)
 
 
@@ -839,13 +903,10 @@ def device_token_status(accounts_dir):
         cfg = wb_settings.upstream_config(accounts_dir)
     except Exception:
         cfg = {}
-    literal = str(cfg.get("device_token") or "").strip()
     path = str(cfg.get("device_token_file") or "").strip()
-    token = resolve_device_token(accounts_dir)
-    with _DEVICE_TOKEN_LOCK:
-        cached_at = int(_DEVICE_TOKEN_CACHE.get("at") or 0)
+    token, _file_token, source, cached_at = _resolve_device_token_entry(accounts_dir)
     return {
-        "source": "literal" if literal else ("file" if path else "none"),
+        "source": source,
         "configured_file": path,
         "loaded": bool(token),
         "length": len(token),
@@ -2776,11 +2837,14 @@ class Account(object):
                 if self.is_api_key:
                     # 与 chat / billing 两条路口径一致：静态 Key 两个鉴权头都发。
                     headers["X-API-Key"] = self.access_token
-                # 国内版才发设备 token（国际版客户端本来就没有这个头，见 #448）；
-                # CLI 身份全包没有设备 token 逻辑。
-                device_token = (self._device_token()
-                                if self.realm == "cn" and not self.is_cli_identity()
-                                else "")
+                # 国内版默认发送设备 token，国际版默认关闭（可通过
+                # upstream.device_token_intl=true 显式开启）；CLI 身份一律不发。
+                device_token = (
+                    self._device_token()
+                    if (not self.is_cli_identity()
+                        and device_token_allowed_for_realm(accounts_dir, self.realm))
+                    else ""
+                )
                 if device_token:
                     headers["X-Device-Token"] = device_token
                 return headers
@@ -2813,8 +2877,13 @@ class Account(object):
                 headers["X-Product"] = "SaaS"
             if wb_identity.normalize_product(self.product) == wb_identity.PRODUCT_DESKTOP:
                 headers.update(wb_identity.desktop_client_headers(self.realm))
-            # 官方 CLI 全包没有设备 token 逻辑，CLI 身份一律不发。
-            device_token = self._device_token() if not self.is_cli_identity() else ""
+            # 官方 CLI 全包没有设备 token 逻辑，国际版默认关闭。
+            device_token = (
+                self._device_token()
+                if (not self.is_cli_identity()
+                    and device_token_allowed_for_realm(accounts_dir, self.realm))
+                else ""
+            )
             if device_token:
                 headers["X-Device-Token"] = device_token
             return headers
@@ -2856,11 +2925,14 @@ class Account(object):
                 "Accept-Language": "en-US" if self.realm == "intl" else "zh-CN",
             }
         headers.update(identity)
-        # 国际版不发 X-Device-Token（#448）；国内版保留真实 token 语义。
+        # 国内版默认发送 X-Device-Token，国际版需 upstream.device_token_intl=true；
         # VSCode 非企业号仍按官方 token || error 的失败态发占位（#431）。
-        device_token = (self._device_token()
-                        if self.realm == "cn" and not self.is_cli_identity()
-                        else "")
+        device_token = (
+            self._device_token()
+            if (not self.is_cli_identity()
+                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            else ""
+        )
         if device_token:
             headers["X-Device-Token"] = device_token
         elif (self.product == wb_identity.PRODUCT_VSCODE
@@ -2873,15 +2945,19 @@ class Account(object):
         return headers
 
     def _device_token(self):
-        """Optional X-Device-Token: account value, then literal, then file."""
+        """Optional X-Device-Token: live file > account value > global literal."""
+        directory = (getattr(self, "accounts_dir", "")
+                     or (os.path.dirname(self.path) if self.path else ""))
+        file_token = ""
+        fallback_token = ""
+        if directory:
+            fallback_token, file_token, _src, _at = _resolve_device_token_entry(directory)
+        if file_token:
+            return sanitize_header_value(file_token)
         token = str(getattr(self, "device_token", "") or "").strip()
         if token:
             return sanitize_header_value(token)
-        directory = (getattr(self, "accounts_dir", "")
-                     or (os.path.dirname(self.path) if self.path else ""))
-        if not directory:
-            return ""
-        return sanitize_header_value(resolve_device_token(directory))
+        return sanitize_header_value(fallback_token)
 
     def sync_nickname(self):
         """Manual web-console nickname refresh.
@@ -2964,7 +3040,14 @@ class Account(object):
             headers["X-Enterprise-Id"] = self.enterprise_id
         headers.update(wb_identity.desktop_client_headers(self.realm))
         headers.update(wb_identity.trace_headers(with_parent=False))
-        device_token = self._device_token()
+        accounts_dir = (getattr(self, "accounts_dir", "")
+                        or (os.path.dirname(self.path) if self.path else ""))
+        device_token = (
+            self._device_token()
+            if (not self.is_cli_identity()
+                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            else ""
+        )
         if device_token:
             headers["X-Device-Token"] = device_token
         try:
@@ -5528,6 +5611,8 @@ class AccountPool(object):
                     account.last_checkin = existing.last_checkin
                 if not account.last_daily_chat and existing.last_daily_chat:
                     account.last_daily_chat = existing.last_daily_chat
+                if not account.device_token and existing.device_token:
+                    account.device_token = existing.device_token
                 if not account.proxy_slot and existing.proxy_slot:
                     account.proxy_slot = existing.proxy_slot
                 if not account.proxy_legacy and existing.proxy_legacy:
@@ -6950,6 +7035,23 @@ class AccountPool(object):
                 started["reloginUid"] = relogin_out[0]
         return started
 
+    def _login_device_token(self, realm):
+        """Resolve X-Device-Token for OAuth login endpoints (auth/state, auth/token)."""
+        pool_dir = getattr(self, "dir", "")
+        if not device_token_allowed_for_realm(pool_dir, realm):
+            return ""
+        env_tok = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN") or "").strip()
+        if env_tok:
+            return sanitize_header_value(env_tok)
+        env_file = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE") or "").strip()
+        if env_file:
+            tok = _read_device_token_file(env_file)
+            if tok:
+                return sanitize_header_value(tok)
+        if not pool_dir:
+            return ""
+        return sanitize_header_value(resolve_device_token(pool_dir))
+
     def _start_login(self, realm, platform, slot_id, proxy_url, auto_slot):
         cfg = get_realm_config(realm)
         url = "%s%s?platform=%s" % (cfg["chat_upstream"], AUTH_STATE_PATH, urllib.parse.quote(str(platform)))
@@ -6961,6 +7063,9 @@ class AccountPool(object):
             "Origin": cfg["origin"],
             "Referer": cfg["origin"] + "/",
         }
+        login_device_token = self._login_device_token(realm)
+        if login_device_token:
+            headers["X-Device-Token"] = login_device_token
         payload = http_json(url, data=b"{}", method="POST", headers=headers,
                             timeout=30, retries=3, log=self.log, proxy=proxy_url)
         data = payload.get("data") or {}
@@ -6971,7 +7076,8 @@ class AccountPool(object):
         with self._lock:
             self.logins[state] = {"created": time.time(), "platform": platform,
                                   "realm": realm, "proxy_slot": slot_id,
-                                  "proxy": proxy_url, "auto_slot": auto_slot}
+                                  "proxy": proxy_url, "auto_slot": auto_slot,
+                                  "device_token": login_device_token}
         return {"state": state, "authUrl": auth_url, "realm": realm,
                 "platform": platform, "proxySlot": slot_id, "proxy": proxy_url}
 
@@ -6996,6 +7102,11 @@ class AccountPool(object):
             "Origin": cfg["origin"],
             "Referer": cfg["origin"] + "/",
         }
+        login_device_token = sanitize_header_value(
+            info.get("device_token") or self._login_device_token(realm)
+        )
+        if login_device_token:
+            headers["X-Device-Token"] = login_device_token
         try:
             payload = http_json(url, method="GET", headers=headers, timeout=30, retries=2,
                                 proxy=proxy_url)
@@ -7023,6 +7134,7 @@ class AccountPool(object):
         try:
             acct_url = "%s%s?state=%s" % (cfg["chat_upstream"], LOGIN_ACCOUNT_PATH, urllib.parse.quote(state))
             acct_headers = dict(headers)
+            acct_headers.pop("X-Device-Token", None)
             acct_headers["Authorization"] = "Bearer " + token
             req_acct = urllib.request.Request(acct_url, method="GET", headers=acct_headers)
             # Direct logins keep the exact pre-slot path (plain urllib).
@@ -7058,6 +7170,8 @@ class AccountPool(object):
             # removed/disabled.
             "proxySlot": slot_id,
         }
+        if login_device_token:
+            acct_data["deviceToken"] = login_device_token
         if warmup_minutes > 0:
             acct_data["warmupUntil"] = time.time() + warmup_minutes * 60.0
         elif explicit_warmup:
@@ -7097,6 +7211,8 @@ class AccountPool(object):
             except Exception: pass
         with self._lock: self.logins.pop(state, None)
         result = {"status": "ok", "account": account.public()}
+        if login_device_token:
+            acct_data["deviceToken"] = login_device_token
         if warmup_minutes > 0:
             result["warmupMinutes"] = warmup_minutes
             result["warmupUntil"] = account.warmup_until
