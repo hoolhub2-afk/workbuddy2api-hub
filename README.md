@@ -202,10 +202,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 406 个套件：307 个 Python + 99 个 JS（`node` 须在 `PATH` 上）。
+- 407 个套件：307 个 Python + 100 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### Unreleased
+
+- 请求列表的 CodeArts 行在「账号」列直接显示用户名（`user_name`），鼠标悬停显示账号名称与完整账号 ID（有备注时一并附带），不再回退显示 UID 前 8 位；按需懒加载 CodeArts 账号映射并复用缓存，拉取失败不影响请求列表刷新，非 CodeArts 行保持不变。
+- In the request list, CodeArts rows now show the username (`user_name`) in the account column, with a hover tooltip showing the account name and full account ID (plus any note) instead of the first 8 UID characters. The CodeArts account map loads lazily on demand and is cached, failures do not block list refresh, and non-CodeArts rows are unchanged.
 
 ### v2.8.9
 

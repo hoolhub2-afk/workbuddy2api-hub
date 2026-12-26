@@ -2663,6 +2663,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   var SKIP = {SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1};
   var DICT = {
     "水墨布局": "Ink layout",
+    "账号名称：": "Account name: ",
+    "账号ID：": "Account ID: ",
     "默认彩色": "Default color",
     "配色风格": "Color style",
     "黑白": "Monochrome",
@@ -5532,6 +5534,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   };
   var HANT_PHRASES = {
     "水墨布局": "水墨版面",
+    "账号名称：": "帳號名稱：",
+    "账号ID：": "帳號 ID：",
     "默认彩色": "預設彩色",
     "配色风格": "配色風格",
     "黑白": "黑白",
@@ -27547,6 +27551,24 @@ function recentRequestsVisible(){
   if(host && host.id === 'pageGateway') return currentMainTab === 'gateway';
   return currentMainTab === 'overview' || currentMainTab === 'gateway';
 }
+let CODEARTS_RECENT_PROMISE = null;
+let CODEARTS_RECENT_TRIED_AT = 0;
+function ensureCodeartsAccountsForRecent(){
+  if(window.CODEARTS_OVERVIEW && Array.isArray(window.CODEARTS_OVERVIEW.accounts)){
+    return Promise.resolve();
+  }
+  if(CODEARTS_RECENT_PROMISE) return CODEARTS_RECENT_PROMISE;
+  if(Date.now() - CODEARTS_RECENT_TRIED_AT < 60000) return Promise.resolve();
+  CODEARTS_RECENT_TRIED_AT = Date.now();
+  CODEARTS_RECENT_PROMISE = Promise.resolve()
+    .then(function(){ return getJSON('/codearts/overview', POLL_READ); })
+    .then(function(r){
+      if(r && Array.isArray(r.accounts)) window.CODEARTS_OVERVIEW = r;
+    })
+    .catch(function(){ /* CodeArts 未启用或暂时不可读：保留旧回退，不影响主列表 */ })
+    .finally(function(){ CODEARTS_RECENT_PROMISE = null; });
+  return CODEARTS_RECENT_PROMISE;
+}
 async function refreshInner(gen, polled){
   let usage, recent, perf;
   try{
@@ -27558,6 +27580,12 @@ async function refreshInner(gen, polled){
     // 取数期间又发起了更新的一轮（例如刚切了区域），这批结果已经过期，
     // 直接扔掉，交给排队的那一轮渲染，免得把旧区域的数字画上去。
     if(gen !== REFRESH_GEN) return;
+    const recentRowsForCa = (recent && recent.rows) || [];
+    if(String(window.VIEW_REALM || '') === 'codearts'
+        || recentRowsForCa.some(row => String((row && row.realm) || '') === 'codearts')){
+      await ensureCodeartsAccountsForRecent();
+      if(gen !== REFRESH_GEN) return;
+    }
     document.getElementById('statusDot').className = 'dot';
   }catch(e){
     if(gen === REFRESH_GEN){
@@ -27686,8 +27714,30 @@ async function refreshInner(gen, polled){
   // v1.6.16 拆分为独立「推理强度」列展示。
   // 账号列显示昵称：uid -> 昵称取自 /usage 的 accounts_map（当前账号池）。
   // 已删除/不存在的账号回退到 uid 前 8 位，避免留空。
+  const caByUid = {};
+  (((window.CODEARTS_OVERVIEW || {}).accounts) || []).forEach(function(a){
+    if(a && a.uid) caByUid[String(a.uid)] = a;
+  });
+  const isCodeartsRow = (r) => !!r && (String(r.realm || '') === 'codearts'
+    || Boolean(r.account && caByUid[String(r.account)]));
+  const codeartsRowMeta = (r) => {
+    const uid = String((r && r.account) || '');
+    const info = caByUid[uid] || null;
+    const m = (t.accounts_map && t.accounts_map[uid]) || null;
+    // 列表直接显示用户名（user_name；CodeArts summary 里 nickname 同步自 user_name）
+    const username = (info && (info.user_name || info.nickname))
+      || (m && (m.user_name || m.nickname))
+      || (uid ? String(uid).slice(0, 8) : '—');
+    // 悬浮提示显示账号名称与账号ID；有备注时附带备注，方便辨认自建标签
+    const label = (info && (info.nickname || info.user_name)) || username;
+    const tips = ['账号名称：' + label, '账号ID：' + (uid || '—')];
+    if(info && info.note) tips.push('备注：' + info.note);
+    return {text: username, tip: tips.join(' · ')};
+  };
   const acctName = (uid) => {
     if(!uid) return '—';
+    const ca = caByUid[String(uid)];
+    if(ca) return (ca.user_name || ca.nickname) ? (ca.user_name || ca.nickname) : String(uid).slice(0,8);
     const m = (t.accounts_map && t.accounts_map[uid]);
     return (m && m.nickname) ? m.nickname : String(uid).slice(0,8);
   };
@@ -27702,7 +27752,7 @@ async function refreshInner(gen, polled){
   const recentFp = [
     total, RECENT_PAGE, RECENT_LIMIT, window.VIEW_REALM,
     PRICING_ON ? '1' : '0', costCurrency, costUsdRate,
-    rows.map(r => acctName(r.account) + '\u0000' + (r.key_name || '')).join('\u0001'),
+    rows.map(r => (isCodeartsRow(r) ? codeartsRowMeta(r).tip : acctName(r.account)) + '\u0000' + (r.key_name || '')).join('\u0001'),
     JSON.stringify(rows),
   ].join('\u0002');
   if(recentFp === lastRecentFp) return;
@@ -27711,6 +27761,7 @@ async function refreshInner(gen, polled){
   const buildRecentTable = tableRows => (RECENT_RENDER.tableRows = tableRows).length ?
     '<table class="data-cards"><thead><tr><th>时间</th><th>模型</th><th>推理强度</th><th>账号</th><th>API Key</th><th>模式</th><th>结果</th><th>耗时</th><th>首字</th><th>速度</th><th>输入</th><th>输出</th><th>思考</th><th>缓存</th><th>总 token</th><th>积分</th><th class="pricing-col" style="color:var(--warn)">估算价格</th></tr></thead><tbody>'
     + tableRows.map((r, i) => {
+        const caMeta = isCodeartsRow(r) ? codeartsRowMeta(r) : null;
         // 关闭时不登记悬停明细，也不挂 data-cost-key：列还在（观感不变），
         // 但没有任何可解释的价格，省掉整张表的明细构建与 hover 开销。
         const costKey = PRICING_ON ? costRowKey(r, i) : '';
@@ -27729,7 +27780,7 @@ async function refreshInner(gen, polled){
               : '')
         + '</td>'
         + '<td data-label="推理强度">' + (r.reasoning_effort ? ('<span class="badge-effort">' + esc(r.reasoning_effort) + '</span>') : '<span style="color:var(--dim)">—</span>') + '</td>'
-        + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(r.account||'') + '">' + esc(acctName(r.account)) + '</td>'
+        + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(caMeta ? caMeta.tip : (r.account || '')) + '">' + esc(caMeta ? caMeta.text : acctName(r.account)) + '</td>'
         + '<td class="mono c-key" style="font-size:11px;color:var(--dim)" data-label="API Key" title="' + esc(r.key||'') + '">' + esc(r.key_name || '—') + '</td>'
         + '<td data-label="模式"><span class="badge ' + (r.stream?'s':'') + '">' + (r.stream?'流式':'非流式') + '</span></td>'
         + '<td data-label="结果">' + outcomeBadge(r, i)
