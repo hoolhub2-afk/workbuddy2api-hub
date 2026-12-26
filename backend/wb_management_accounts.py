@@ -14,6 +14,7 @@ import wb_atrest
 import wb_codearts
 import wb_identity
 import wb_pool_scope
+import wb_raccoon
 import wb_settings
 
 
@@ -329,6 +330,32 @@ def accounts_daily_chat_web(app, payload):
     return _daily_chat_retired_reply(app)
 
 
+def _external_slot_bound_counts(app):
+    counts = {}
+    try:
+        for a in wb_codearts.pool_for(app.ACCOUNTS_DIR).accounts:
+            sid = str(a.proxy_slot or "").strip()
+            if sid and not a.disabled:
+                counts[sid] = counts.get(sid, 0) + 1
+    except Exception:
+        pass
+    try:
+        for a in wb_raccoon.pool_for(app.ACCOUNTS_DIR, trigger_auto=False).accounts:
+            sid = str(a.proxy_slot or "").strip()
+            if sid and not a.disabled:
+                counts[sid] = counts.get(sid, 0) + 1
+    except Exception:
+        pass
+    return counts
+
+
+def _external_slot_bound_count(app, slot_id):
+    slot_id = str(slot_id or "").strip()
+    if not slot_id:
+        return 0
+    return _external_slot_bound_counts(app).get(slot_id, 0)
+
+
 def accounts_login_start(app, handler, payload):
     platform = payload.get("platform") or "CLI"
     target_realm = payload.get("realm") or app.CURRENT_REALM
@@ -361,14 +388,30 @@ def accounts_login_start(app, handler, payload):
                     400, "warmupMinutes must be between 0 and %d" % wb_settings.LOGIN_WARMUP_MINUTES_MAX,
                     "invalid_request_error")
             warmup_minutes = val_wm
+    relogin_uid = payload.get("reloginUid")
+    if relogin_uid is None and "relogin_uid" in payload:
+        relogin_uid = payload.get("relogin_uid")
+    if relogin_uid is not None and not isinstance(relogin_uid, str):
+        return handler._error(400, "reloginUid must be a string", "invalid_request_error")
+    relogin_uid = (relogin_uid or "").strip()
     taken = set()
+    slot_counts = None
     if slot_id == wb_accounts.LOGIN_SLOT_AUTO:
-        # "auto" must not hand out a slot a CodeArts account already uses.
+        # "auto" must not hand out a slot a CodeArts or Raccoon account already uses.
         try:
-            taken = {a.proxy_slot for a in wb_codearts.pool_for(app.ACCOUNTS_DIR).accounts
-                     if a.proxy_slot}
+            taken |= {a.proxy_slot for a in wb_codearts.pool_for(app.ACCOUNTS_DIR).accounts
+                      if a.proxy_slot}
         except Exception as exc:
             app.log("login auto proxy slot: CodeArts bindings unavailable (%s)" % exc)
+        try:
+            taken |= {a.proxy_slot for a in wb_raccoon.pool_for(app.ACCOUNTS_DIR, trigger_auto=False).accounts
+                      if a.proxy_slot}
+        except Exception as exc:
+            app.log("login auto proxy slot: Raccoon bindings unavailable (%s)" % exc)
+    elif isinstance(slot_id, str) and slot_id.strip():
+        ext = _external_slot_bound_count(app, slot_id.strip())
+        if ext > 0:
+            slot_counts = {slot_id.strip(): ext}
     try:
         start_kwargs = {
             "realm": target_realm,
@@ -380,6 +423,10 @@ def accounts_login_start(app, handler, payload):
             start_kwargs["product"] = product
         if warmup_minutes is not None:
             start_kwargs["warmup_minutes"] = warmup_minutes
+        if slot_counts:
+            start_kwargs["slot_counts"] = slot_counts
+        if relogin_uid:
+            start_kwargs["relogin_uid"] = relogin_uid
         started = app.POOL.start_login(**start_kwargs)
     except wb_accounts.LoginProxySlotError as exc:
         return handler._error(400, str(exc), "invalid_request_error")
@@ -684,7 +731,14 @@ def accounts_set(app, payload):
     # without restating the others; at least one must be present.
     updated = None
     if "proxySlot" in payload:
-        updated = app.POOL.set_proxy_slot(uid, payload.get("proxySlot"))
+        target_slot = str(payload.get("proxySlot") or "").strip()
+        extra_bound = _external_slot_bound_count(app, target_slot) if target_slot else 0
+        try:
+            updated = app.POOL.set_proxy_slot(
+                uid, payload.get("proxySlot"), extra_bound=extra_bound
+            )
+        except wb_accounts.ProxySlotFullError as exc:
+            raise AccountRequestError(409, str(exc), "proxy_slot_full")
         if updated is None:
             raise AccountRequestError(404, "no such account")
         app.log("account %s proxy slot set to %s"
@@ -696,11 +750,20 @@ def accounts_set(app, payload):
         app.log("account %s proxy set to %s"
             % (uid[:8], updated.get("proxy") or "(direct)"))
     if "enabled" in payload:
-        updated = app.POOL.set_enabled(uid, bool(payload.get("enabled")))
+        enabling = bool(payload.get("enabled"))
+        extra_bound = 0
+        if enabling:
+            existing_acct = app.POOL.get(uid)
+            if existing_acct is not None and existing_acct.proxy_slot:
+                extra_bound = _external_slot_bound_count(app, existing_acct.proxy_slot)
+        try:
+            updated = app.POOL.set_enabled(uid, enabling, extra_bound=extra_bound)
+        except wb_accounts.ProxySlotFullError as exc:
+            raise AccountRequestError(409, str(exc), "proxy_slot_full")
         if updated is None:
             raise AccountRequestError(404, "no such account")
         app.log("account %s %s"
-            % (uid[:8], "enabled" if payload.get("enabled") else "disabled"))
+            % (uid[:8], "enabled" if enabling else "disabled"))
     if "tasksEnabled" in payload:
         updated = app.POOL.set_tasks_enabled(uid, bool(payload.get("tasksEnabled")))
         if updated is None:
@@ -862,7 +925,9 @@ def accounts_set_all(app, payload):
         if not isinstance(raw_enabled, bool):
             raise AccountRequestError(400, "enabled must be true or false",
                                "invalid_request_error")
-        changed = app.POOL.set_enabled_many(wanted, raw_enabled)
+        extra_counts = _external_slot_bound_counts(app) if raw_enabled else None
+        changed = (app.POOL.set_enabled_many(wanted, raw_enabled, extra_counts=extra_counts)
+                   if extra_counts else app.POOL.set_enabled_many(wanted, raw_enabled))
         app.log("selected accounts: %d %s"
             % (len(changed),
                "enabled" if raw_enabled else "disabled"))
@@ -877,7 +942,9 @@ def accounts_set_all(app, payload):
         if not isinstance(raw_enabled, bool):
             raise AccountRequestError(400, "enabled must be true or false",
                                "invalid_request_error")
-        changed = app.POOL.set_group_enabled(group, raw_enabled)
+        extra_counts = _external_slot_bound_counts(app) if raw_enabled else None
+        changed = (app.POOL.set_group_enabled(group, raw_enabled, extra_counts=extra_counts)
+                   if extra_counts else app.POOL.set_group_enabled(group, raw_enabled))
         app.log("accounts in group %r: %d %s"
             % (group, len(changed),
                "enabled" if raw_enabled else "disabled"))
@@ -886,7 +953,11 @@ def accounts_set_all(app, payload):
         if not isinstance(raw_enabled, bool):
             raise AccountRequestError(400, "enabled must be true or false",
                                "invalid_request_error")
-        app.POOL.set_all_enabled(raw_enabled)
+        extra_counts = _external_slot_bound_counts(app) if raw_enabled else None
+        if extra_counts:
+            app.POOL.set_all_enabled(raw_enabled, extra_counts=extra_counts)
+        else:
+            app.POOL.set_all_enabled(raw_enabled)
     return {"accounts": app.account_views()}
 
 
