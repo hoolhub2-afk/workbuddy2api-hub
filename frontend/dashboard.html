@@ -2411,6 +2411,8 @@ html[data-console-layout="on"] #classicTitle {display:none}
 }
 
 /* 模型清单工具栏：沿用账号/请求筛选条的基线外观（搜索占满、按钮右对齐）。 */
+.model-filter-head{display:contents}
+.model-filter-toggle{display:none}
 :is(.model-catalog-toolbar){display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   margin:12px 0;padding:10px 12px;background:var(--panel2);
   border:1px solid var(--line);border-radius:10px}
@@ -2423,7 +2425,21 @@ html[data-console-layout="on"] #classicTitle {display:none}
 :is(.model-catalog-toolbar) .console-filter-count{font-size:12px;color:var(--dim);white-space:nowrap}
 @media (max-width:700px){
   :is(.model-catalog-toolbar){flex-direction:column;align-items:stretch}
-  :is(.model-catalog-toolbar) .console-search{flex:0 0 auto;min-width:0;width:100%;max-width:none}
+  :is(.model-catalog-toolbar) .console-search{flex:0 0 auto;min-width:0;width:100%;max-width:none;height:auto;min-height:34px}
+  /* 手机端搜索框右侧放折叠箭头：默认收起操作按钮，展开才显示全选/刷新等。 */
+  :is(.model-catalog-toolbar) .model-filter-head{display:flex;align-items:stretch;gap:8px;width:100%}
+  :is(.model-catalog-toolbar) .model-filter-head .console-search{flex:1 1 auto;width:auto}
+  :is(.model-catalog-toolbar) .model-filter-toggle{display:flex;align-items:center;justify-content:center;flex:0 0 42px;
+    min-height:34px;padding:0;background:var(--panel);border:1px solid var(--line-hover);
+    border-radius:8px;color:var(--dim);font:inherit;cursor:pointer}
+  :is(.model-catalog-toolbar) .model-filter-toggle:hover,
+  :is(.model-catalog-toolbar) .model-filter-toggle:active,
+  :is(.model-catalog-toolbar) .model-filter-toggle[aria-expanded="true"]{
+    background:var(--panel);border-color:var(--line-hover);color:var(--dim)}
+  :is(.model-catalog-toolbar) .model-filter-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  :is(.model-catalog-toolbar) .model-filter-toggle .model-filter-chevron{width:20px;height:20px;display:block;transition:transform .18s ease}
+  :is(.model-catalog-toolbar) .model-filter-toggle[aria-expanded="true"] .model-filter-chevron{transform:rotate(180deg)}
+  :is(.model-catalog-toolbar):not(.model-filter-open) #modelPickActions{display:none!important}
 }
 </style>
 <script>
@@ -3387,7 +3403,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '到期时间': 'Expires at',
     '刷新': 'Refresh',
     '刷新中...': 'Refreshing...',
-    '刷新模型清单': 'Refresh catalog',
+    '刷新清单': 'Refresh catalog',
+    '展开操作': 'Show actions',
+    '收起操作': 'Hide actions',
+    '展开筛选': 'Show filters',
+    '收起筛选': 'Hide filters',
     '立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）': 'Refetch the model catalog of the current view from the upstream API (bypassing cache; limited to one refresh per version every 30s)',
     '刷新凭证': 'Refresh token',
     '凭证失效': 'Token expired',
@@ -3503,7 +3523,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '保存脱敏配置': 'Save redaction settings',
     '已保存出站脱敏配置': 'Saved outbound redaction settings',
     '出站时自动将 API Key、私钥、JWT、Bearer Token、URL 密码、敏感赋值及自定义词替换为确定性占位符（保留前缀缓存），回程流式与非流式响应在内存中实时还原，原文不落盘、不写日志。默认关闭。': 'Replaces API keys, private keys, JWTs, Bearer tokens, URL passwords, sensitive assignments, and custom words with deterministic placeholders outbound (preserving prefix cache), restoring originals in memory for both streaming and non-streaming replies. Never persisted or logged. Default off.',
-    '批量测试连通性': 'Batch test',
+    '批量测通': 'Batch test connectivity',
     '停止测试': 'Stop test',
     '连通性': 'Connectivity',
     '测试中…': 'Testing…',
@@ -5919,7 +5939,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "保存脱敏配置": "儲存脫敏設定",
     "已保存出站脱敏配置": "已儲存出站脫敏設定",
     "出站时自动将 API Key、私钥、JWT、Bearer Token、URL 密码、敏感赋值及自定义词替换为确定性占位符（保留前缀缓存），回程流式与非流式响应在内存中实时还原，原文不落盘、不写日志。默认关闭。": "出站時自動將 API Key、私鑰、JWT、Bearer Token、URL 密碼、敏感賦值及自訂詞替換為確定性佔位符（保留前綴快取），回程串流與非串流回應在記憶體中即時還原，原文不落盤、不寫日誌。預設關閉。",
-    "批量测试连通性": "批次測試連通性",
+    "批量测通": "批次測通",
+    "展开操作": "展開操作",
+    "收起操作": "收起操作",
+    "展开筛选": "展開篩選",
+    "收起筛选": "收起篩選",
     "停止测试": "停止測試",
     "连通性": "連通性",
     "测试中…": "測試中…",
@@ -6294,7 +6318,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "删除时密钥已被抹掉，无法恢复、也无法再用于请求。保留这条记录是为了让「按 API Key 的消耗归属」里这些 Key 的历史用量仍然显示名字。": "刪除時金鑰已被抹掉，無法恢復、也無法再用於請求。保留這條記錄是為了讓「按 API Key 的消耗歸屬」裡這些 Key 的歷史用量仍然顯示名字。",
     "刷新": "重新整理",
     "刷新中...": "重新整理中...",
-    "刷新模型清单": "重新整理模型清單",
+    "刷新清单": "重新整理清單",
     "立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）": "立即從上游 API 重新拉取目前檢視版本的模型清單（不走快取；同一版本 30 秒內只能重新整理一次）",
     "刷新凭证": "重新整理憑證",
     "刷新失败:": "重新整理失敗:",
@@ -8606,6 +8630,14 @@ html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar
   padding:6px 10px !important;
   border-radius:8px !important;
   font-size:12px !important;
+}
+@media (max-width:700px){
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar .model-filter-head #modelCatalogFilter{
+    flex:1 1 auto;
+    min-width:0;
+    width:auto;
+    height:auto;
+  }
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar > button{
   min-height:32px;
@@ -11274,6 +11306,7 @@ html:not([data-ui="next"]) #pageGateway .next-source-badge > b{
 }
 }
 .catalog-model-details{display:none}
+.model-realm-mobile{display:none}
 #modelsTable .model-map-cell[hidden]{display:none!important}
 html[data-ui="next"] #pageTasks .task-action-group{max-width:100%}
 .daily-target{margin:0}
@@ -11435,11 +11468,15 @@ body.win-capped #pageAnalytics section.panel .usage-dimension-scroll{
 }
 @media (max-width:640px){
   #modelsTable .catalog-model-row:not(.model-expanded)>td:nth-child(n+6){display:none}
-  #modelsTable .catalog-model-row td.model-id-cell{grid-column:1/-1;align-items:center;gap:6px}
+  #modelsTable .catalog-model-row td.model-id-cell{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px}
   #modelsTable .catalog-model-row td.model-id-cell::before{display:none}
-  #modelsTable .catalog-model-row td.model-id-cell label{min-width:0;white-space:normal;overflow-wrap:anywhere}
-  #modelsTable .catalog-model-details{display:inline-flex;flex:0 0 auto;min-height:32px;padding:4px 7px}
+  #modelsTable .catalog-model-row td.model-id-cell label{flex:1 1 100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  #modelsTable .catalog-model-row td.model-id-cell .model-id-tags{flex:1 1 auto;min-width:0;margin-top:0;padding-left:0}
+  #modelsTable .catalog-model-details{display:inline-flex;flex:0 0 auto;min-height:32px;padding:4px 7px;margin-inline-start:auto}
   #modelsTable .catalog-model-details::after{content:attr(data-label)}
+  #modelsTable .catalog-model-row td.rate-cell{grid-column:1/-1}
+  #modelsTable .catalog-model-row td.model-id-cell .model-realm-tag{display:none!important}
+  #modelsTable .catalog-model-row td.rate-cell .model-realm-mobile{display:inline-flex;align-items:center;margin-inline-start:4px}
   #modelsTable .catalog-model-row td{padding:4px 2px!important}
   #modelsTable .catalog-model-row td.model-map-cell{grid-column:1/-1}
   body.win-capped #gatewayModelsSection .next-table-scroll{max-height:none}
@@ -13215,10 +13252,13 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
          客户端，不改网关路由（未勾选的模型在网关侧照常可用）。选择是全局一份，
          不按版本视图分开；服务端没存过时按「全部勾选」画（= 升级前行为）。 -->
     <div class="console-filterbar model-catalog-toolbar" aria-label="模型清单筛选">
-      <input id="modelCatalogFilter" class="console-search" type="search" placeholder="搜索模型 ID、名称或能力" aria-label="搜索模型清单" oninput="MODEL_CATALOG_FILTER=this.value;renderAvailableModels()">
+      <div class="model-filter-head">
+        <input id="modelCatalogFilter" class="console-search" type="search" placeholder="搜索模型 ID、名称或能力" aria-label="搜索模型清单" oninput="MODEL_CATALOG_FILTER=this.value;renderAvailableModels()">
+        <button type="button" class="model-filter-toggle" id="modelFilterToggle" onclick="toggleModelCatalogActions()" aria-expanded="false" aria-controls="modelPickActions" aria-label="展开操作" title="展开操作"><svg class="model-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
       <span class="console-filter-count" id="modelCatalogFilterCount"></span>
       <button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button>
-      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 --><button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)" title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新模型清单</button><button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()" title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测试连通性</button><button type="button" class="sec mini" id="resetModelColWidths" hidden title="恢复模型清单默认列宽">重置列宽</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
+      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 --><button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)" title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新清单</button><button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()" title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测通</button><button type="button" class="sec mini" id="resetModelColWidths" hidden title="恢复模型清单默认列宽">重置列宽</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
     </div>
     <div id="modelBatchTestSummary" class="tw-hint-block" style="display:none;align-items:center;justify-content:space-between;gap:8px"></div>
     <!-- 清单来源横幅：API 获取 → 绿色状态条（附刷新时间）；非 API（项目默认
@@ -20045,6 +20085,20 @@ function clearModelCatalogFilter(){
   if(input) input.value = '';
   renderAvailableModels();
 }
+function toggleModelCatalogActions(force){
+  const btn = document.getElementById('modelFilterToggle');
+  const bar = (btn && btn.closest && btn.closest('.model-catalog-toolbar'))
+    || document.querySelector('.model-catalog-toolbar');
+  if(!bar) return;
+  const open = (force === undefined) ? !bar.classList.contains('model-filter-open') : !!force;
+  bar.classList.toggle('model-filter-open', open);
+  if(btn){
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const label = open ? '收起操作' : '展开操作';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+}
 
 // 计数挂在「网关模型清单」标题后面：共几个 + 已勾选几个。勾选数放在这里而
 // 不是每行旁边，是因为「一个都没勾」在第一眼看不出来（所有框都是空的）。
@@ -20239,7 +20293,7 @@ function renderModelsSourceLine(meta){
   const el = document.getElementById('modelsSourceLine');
   if(!el) return;
   const tip = '清单构建顺序：先请求上游 API（/v3/config，用当前视图版本的账号）→ 失败则读取本机桌面客户端缓存文件 → 都拿不到才用内置快照。'
-    + '清单在 5 分钟缓存期内复用，过期自动重取；网关后台每天也会兜底获取一次；点「刷新模型清单」可立即从上游更新。';
+    + '清单在 5 分钟缓存期内复用，过期自动重取；网关后台每天也会兜底获取一次；点「刷新清单」可立即从上游更新。';
   if(!meta || !meta.source){
     el.style.cssText = CATALOG_BANNER_BASE + 'flex-direction:column;align-items:flex-start;gap:2px;background:transparent;border:1px dashed var(--line);color:var(--dim)';
     el.title = tip;
@@ -20290,7 +20344,7 @@ function renderModelsSourceLine(meta){
     + 'background:var(--warn-soft);border:1px solid rgba(183,121,31,.35);color:var(--warn)';
   el.innerHTML = '<b>⚠ 当前为项目默认模型信息（未经 API 刷新）：模型、倍率数据可能不一致</b>'
     + '<span style="color:var(--dim)">数据出处：' + esc(origin)
-    + ' · 建议点击「刷新模型清单」获取最新数据</span>';
+    + ' · 建议点击「刷新清单」获取最新数据</span>';
 }
 
 /* 指向某个模型 ID 的全部对外名称（别名表是「对外名称 → 上游模型名」，键已被
@@ -20498,7 +20552,7 @@ function clearModelBatchTestResults(){
   }
   window.MODEL_TEST_RESULTS = {};
   const btn = document.getElementById('btnBatchTestModels');
-  if(btn) btn.textContent = '批量测试连通性';
+  if(btn) btn.textContent = '批量测通';
   updateModelBatchTestSummary('');
   renderAvailableModels();
 }
@@ -20552,7 +20606,7 @@ async function toggleBatchTestModels(){
   if(window.MODEL_TEST_CONTROLLER){
     try { window.MODEL_TEST_CONTROLLER.abort(); } catch(e) {}
     window.MODEL_TEST_CONTROLLER = null;
-    if(btn) btn.textContent = '批量测试连通性';
+    if(btn) btn.textContent = '批量测通';
     updateModelBatchTestSummary('');
     return;
   }
@@ -20599,7 +20653,7 @@ async function toggleBatchTestModels(){
     if(window.MODEL_TEST_CONTROLLER === controller){
       window.MODEL_TEST_CONTROLLER = null;
     }
-    if(btn) btn.textContent = '批量测试连通性';
+    if(btn) btn.textContent = '批量测通';
     updateModelBatchTestSummary('');
   }
 }
@@ -20793,7 +20847,10 @@ function renderAvailableModels(){
     const expanded = expandedCatalogModels.has((window.VIEW_REALM || 'intl') + '/' + m.id);
     const realmTagMap = {cn: '国内', codearts: 'CodeArts', raccoon: '小浣熊', intl: '国际'};
     const realmBadge = (window.VIEW_REALM === 'all' && m.realm)
-      ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      ? ' <span class="badge mini model-realm-tag" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      : '';
+    const realmBadgeMobile = (window.VIEW_REALM === 'all' && m.realm)
+      ? ' <span class="badge mini model-realm-mobile" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
       : '';
     const idNoteSpan = (cls, text) => text
       ? '<span class="' + cls + '" data-no-i18n title="' + esc(text) + '">' + esc(text) + '</span>'
@@ -20823,7 +20880,7 @@ function renderAvailableModels(){
       + ' aria-expanded="' + expanded + '" aria-label="详情" data-label="详情" onclick="toggleCatalogModelDetails(this)"></button></td>'
       + nameCell
       + descCell
-      + '<td style="text-align:center" class="rate-cell" data-label="消费倍率">' + credBadge + '</td>'
+      + '<td style="text-align:center" class="rate-cell" data-label="消费倍率">' + credBadge + realmBadgeMobile + '</td>'
       + '<td style="text-align:center" data-label="能力">' + capHtml + '</td>'
       + '<td style="text-align:center" data-label="上下文">' + ctx + '</td>'
       + '<td style="text-align:center" data-label="最大输出">' + maxOut + '</td>'
