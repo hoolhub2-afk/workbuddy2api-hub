@@ -202,7 +202,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 407 个套件：307 个 Python + 100 个 JS（`node` 须在 `PATH` 上）。
+- 408 个套件：307 个 Python + 101 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
@@ -211,6 +211,7 @@ python -X utf8 tests/run_all.py
 
 - 请求列表的 CodeArts 行在「账号」列直接显示用户名（`user_name`），鼠标悬停显示账号名称与完整账号 ID（有备注时一并附带），不再回退显示 UID 前 8 位；按需懒加载 CodeArts 账号映射并复用缓存，拉取失败不影响请求列表刷新，非 CodeArts 行保持不变。
 - In the request list, CodeArts rows now show the username (`user_name`) in the account column, with a hover tooltip showing the account name and full account ID (plus any note) instead of the first 8 UID characters. The CodeArts account map loads lazily on demand and is cached, failures do not block list refresh, and non-CodeArts rows are unchanged.
+- **模型清单移动端布局与文案调整**：`frontend/dashboard.html` 模型清单工具栏窄屏（≤700px）在搜索框右侧新增折叠按钮（`.model-filter-head` + `#modelFilterToggle`，默认收起 `#modelPickActions`，展开后显示全选/全不选/反选/保存勾选/刷新清单/批量测通/重置列宽），桌面端保持原样；按钮文案「刷新模型清单」→「刷新清单」、「批量测试连通性」→「批量测通」，来源横幅与悬停提示同步，英文/繁体词典同步；窄屏模型卡片改为三行：第一行多选框 + 模型 ID（`label` 占满整行），第二行能力标签 + 右侧「详情」按钮（`.model-id-tags` + `.catalog-model-details`），第三行消费倍率与账户类型徽章（`td.rate-cell` 独占整行）。新增 `tests/_test_model_catalog_mobile.js`（24 项断言）。 / **Model catalogue mobile layout and copy tweaks**: `frontend/dashboard.html` adds a collapse toggle next to the search box on narrow screens (≤700px) (`.model-filter-head` + `#modelFilterToggle`, `#modelPickActions` hidden by default and shown when expanded), leaving desktop unchanged; renames "刷新模型清单" to "刷新清单" and "批量测试连通性" to "批量测通" (source banner and tooltips follow, EN/Traditional dictionaries updated); narrow-screen model cards now use three lines: checkbox + model ID on line one (`label` spans the row), capability tags + the "详情" button on line two (`.model-id-tags` + `.catalog-model-details`), and the rate/account-type badges on line three (`td.rate-cell` spans the row). Adds `tests/_test_model_catalog_mobile.js` (24 assertions).
 
 ### v2.8.9
 
