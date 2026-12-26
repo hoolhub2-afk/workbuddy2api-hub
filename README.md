@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.9-2496ED?style=flat-square" alt="Version 2.8.9"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.0-2496ED?style=flat-square" alt="Version 2.9.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -207,7 +207,7 @@ python -X utf8 tests/run_all.py
 
 ---
 
-### Unreleased
+### v2.9.0
 
 - 请求列表的 CodeArts 行在「账号」列直接显示用户名（`user_name`），鼠标悬停显示账号名称与完整账号 ID（有备注时一并附带），不再回退显示 UID 前 8 位；按需懒加载 CodeArts 账号映射并复用缓存，拉取失败不影响请求列表刷新，非 CodeArts 行保持不变。
 - In the request list, CodeArts rows now show the username (`user_name`) in the account column, with a hover tooltip showing the account name and full account ID (plus any note) instead of the first 8 UID characters. The CodeArts account map loads lazily on demand and is cached, failures do not block list refresh, and non-CodeArts rows are unchanged.
